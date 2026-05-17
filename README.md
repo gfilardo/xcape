@@ -153,8 +153,9 @@ The two-tone detection (both frequencies must be simultaneously above the noise 
 
 ## Limitations
 
-- Practical for small-to-medium files (a few hundred KB). Larger files mean more QR codes and longer transfer times.
-- Both devices must trust the self-signed cert (accept the browser warning once).
+- Practical for files up to ~200 KB. Larger files mean many more QR codes and transfer times that quickly become impractical.
+- Terminal density is practically limited to low or medium — higher densities produce QR codes too wide, as each cell is represented by a character.
+- Self signed certificate. The self-signed certificate warning only applies when running the web sender and receiver locally. The hosted version at [gfilardo.github.io/xcape](https://gfilardo.github.io/xcape) and the CLI sender have no cert requirement.
 
 ## Configuration
 
