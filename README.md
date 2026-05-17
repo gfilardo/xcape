@@ -5,7 +5,7 @@ File transfer via QR codes — no network, no cloud, no cables.
 You need two devices: a **sender** and a **receiver**.
 
 **Sender** — pick one:
-- **CLI**: clone the repo and run `node cli.js <file>` — displays QR codes directly in the terminal.
+- **CLI**: run `npx github:gfilardo/xcape <file>` — displays QR codes directly in the terminal. No install needed.
 - **Web**: run the web app locally (see [Setup](#setup)) or use the hosted version at [gfilardo.github.io/xcape](https://gfilardo.github.io/xcape).
 
 **Receiver** — a browser with camera access:
@@ -43,7 +43,13 @@ Compared to a JSON+base64 approach, this cuts per-chunk overhead from ~39% down 
 
 ## CLI
 
-xcape includes a command-line sender. Clone the repo, then:
+xcape includes a command-line sender. The quickest way to run it:
+
+```sh
+npx github:gfilardo/xcape <file>
+```
+
+Or clone the repo:
 
 ```sh
 npm install
