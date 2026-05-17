@@ -91,6 +91,11 @@ function adjustSpeed(ms) {
 }
 
 async function main() {
+  if (scroll) {
+    for (idx = 0; idx < chunks.length; idx++) await render();
+    process.exit(0);
+  }
+
   await render();
   restartTimer();
 
