@@ -1,3 +1,4 @@
 node_modules/
 .certs/
 dist/
+xcape.js
