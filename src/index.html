@@ -29,12 +29,24 @@
     </div>
     <p class="dtmf-hint">DTMF: steps on receiver tone · no auto-advance</p>
 
-    <div id="drop-zone">
-      <div class="icon">📂</div>
-      <p><strong>Drop a file here</strong></p>
-      <p>or click to browse</p>
+    <div class="seg" id="src-toggle">
+      <button id="src-file" class="active">File</button>
+      <button id="src-text">Text</button>
     </div>
-    <input type="file" id="file-input" />
+
+    <div id="file-zone">
+      <div id="drop-zone">
+        <div class="icon">📂</div>
+        <p><strong>Drop a file here</strong></p>
+        <p>or click to browse</p>
+      </div>
+      <input type="file" id="file-input" />
+    </div>
+
+    <div id="text-zone" style="display:none">
+      <textarea id="text-input" placeholder="Type or paste text here…"></textarea>
+      <button class="btn btn-primary" id="send-text-btn">Send</button>
+    </div>
 
     <div id="send-ui">
       <div class="file-info" id="file-info"></div>
@@ -88,6 +100,7 @@
     <div id="recv-done">
       <div class="done-icon">✅</div>
       <p id="recv-done-text"></p>
+      <button class="btn btn-primary" id="copy-btn" style="display:none">Copy</button>
       <a class="btn btn-primary" id="download-btn">Download file</a>
       <br/><br/>
       <button id="reset-recv-btn" class="btn btn-ghost">Receive another file</button>

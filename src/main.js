@@ -16,7 +16,6 @@ function releaseWakeLock() {
   if (wakeLock) { wakeLock.release(); wakeLock = null; }
 }
 
-// re-acquire when tab becomes visible again (OS releases lock on background)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && (sendTimer !== null || recvStream !== null)) {
     acquireWakeLock();
@@ -41,12 +40,25 @@ let sendTimer = null;
 let intervalMs = 1000;
 let currentFileName = '';
 let currentSizeStr  = '';
+let sourceMode = 'file';
 
 const dropZone   = document.getElementById('drop-zone');
 const fileInput  = document.getElementById('file-input');
+const fileZone   = document.getElementById('file-zone');
+const textZone   = document.getElementById('text-zone');
 const sendUI     = document.getElementById('send-ui');
 const qrCanvas   = document.getElementById('qr-canvas');
 const fileInfoEl = document.getElementById('file-info');
+
+function setSourceMode(mode) {
+  if (mode === sourceMode) return;
+  if (rawBytes !== null) resetSend();
+  sourceMode = mode;
+  document.getElementById('src-file').classList.toggle('active', mode === 'file');
+  document.getElementById('src-text').classList.toggle('active', mode === 'text');
+  fileZone.style.display = mode === 'file' ? '' : 'none';
+  textZone.style.display = mode === 'text' ? '' : 'none';
+}
 
 dropZone.addEventListener('click', () => fileInput.click());
 dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
@@ -95,24 +107,30 @@ function setDensity(key) {
 }
 
 async function loadFile(file) {
-  currentFileName = file.name;
   const buffer = await file.arrayBuffer();
-  rawBytes = new Uint8Array(buffer);
+  loadData(file.name, new Uint8Array(buffer));
+}
 
-  currentSizeStr = file.size < 1024
-    ? file.size + ' B'
-    : file.size < 1048576
-      ? (file.size / 1024).toFixed(1) + ' KB'
-      : (file.size / 1048576).toFixed(2) + ' MB';
+function loadData(name, bytes) {
+  currentFileName = name;
+  rawBytes = bytes;
+
+  const len = bytes.length;
+  currentSizeStr = len < 1024
+    ? len + ' B'
+    : len < 1048576
+      ? (len / 1024).toFixed(1) + ' KB'
+      : (len / 1048576).toFixed(2) + ' MB';
 
   rebuildChunks();
 
-  fileInfoEl.innerHTML = `<strong>${escHtml(file.name)}</strong> &nbsp;·&nbsp; ${currentSizeStr} &nbsp;·&nbsp; ${chunks.length} chunks`;
+  fileInfoEl.innerHTML = `<strong>${escHtml(name)}</strong> &nbsp;·&nbsp; ${currentSizeStr} &nbsp;·&nbsp; ${chunks.length} chunks`;
   document.getElementById('chunk-total').textContent = chunks.length;
 
   chunkIndex = 0;
   loopCount  = 1;
-  dropZone.style.display = 'none';
+  fileZone.style.display = 'none';
+  textZone.style.display = 'none';
   sendUI.style.display   = 'block';
 
   showChunk(0);
@@ -122,7 +140,6 @@ async function loadFile(file) {
 
 function showChunk(idx) {
   const packet = buildPacket(currentFileName, chunks, idx);
-
   QRCode.toCanvas(qrCanvas, [{ data: packet, mode: 'byte' }], { width: 360, margin: 2, errorCorrectionLevel: DENSITY[densityKey].ec }, err => {
     if (err) console.error('QR error', err);
   });
@@ -155,7 +172,8 @@ function resetSend() {
   chunkIndex = 0;
   loopCount = 1;
   fileInput.value = '';
-  dropZone.style.display = '';
+  fileZone.style.display = sourceMode === 'file' ? '' : 'none';
+  textZone.style.display = sourceMode === 'text' ? '' : 'none';
   sendUI.style.display = 'none';
   document.getElementById('loop-count').textContent = '1';
 }
@@ -301,6 +319,49 @@ function buildGrid(total) {
   }
 }
 
+// ── MIME detection ─────────────────────────────────────────────
+function sniffMime(bytes) {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) return 'image/png';
+  if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) return 'image/jpeg';
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'image/gif';
+  if (bytes.length >= 12 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
+  // no null bytes + valid UTF-8 → text
+  const sample = bytes.slice(0, Math.min(bytes.length, 1024));
+  if (!sample.includes(0)) {
+    try { new TextDecoder('utf-8', { fatal: true }).decode(sample); return 'text/plain'; } catch {}
+  }
+  return 'application/octet-stream';
+}
+
+async function copyToClipboard(bytes, mime) {
+  if (mime === 'text/plain') {
+    await navigator.clipboard.writeText(new TextDecoder().decode(bytes));
+    return;
+  }
+  if (mime === 'image/png') {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
+    return;
+  }
+  // JPEG / GIF / WebP → rasterise to PNG via canvas
+  const img = new Image();
+  const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  img.src = blobUrl;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width  = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  canvas.getContext('2d').drawImage(img, 0, 0);
+  URL.revokeObjectURL(blobUrl);
+  await new Promise((resolve, reject) => {
+    canvas.toBlob(async png => {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+        resolve();
+      } catch (e) { reject(e); }
+    }, 'image/png');
+  });
+}
+
 function finishRecv() {
   stopCamera();
 
@@ -313,7 +374,8 @@ function finishRecv() {
     offset += recvChunks[i].length;
   }
 
-  recvBlob = new Blob([bytes]);
+  const mime = sniffMime(bytes);
+  recvBlob = new Blob([bytes], { type: mime });
   const url = URL.createObjectURL(recvBlob);
 
   document.getElementById('video-wrap').style.display = 'none';
@@ -322,10 +384,27 @@ function finishRecv() {
   document.getElementById('recv-done-text').textContent =
     `"${recvName}" received (${(bytes.length / 1024).toFixed(1)} KB)`;
 
-  // set href/download directly on the <a> — works on desktop and mobile
-  const btn = document.getElementById('download-btn');
-  btn.href     = url;
-  btn.download = recvName;
+  const copyBtn     = document.getElementById('copy-btn');
+  const downloadBtn = document.getElementById('download-btn');
+  const canCopy = ['text/plain', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(mime);
+
+  const copyLabel = mime.startsWith('image/') ? 'Copy image' : 'Copy text';
+  copyBtn.textContent   = copyLabel;
+  copyBtn.style.display = canCopy ? '' : 'none';
+  downloadBtn.className = 'btn ' + (canCopy ? 'btn-ghost' : 'btn-primary');
+
+  copyBtn.onclick = async () => {
+    try {
+      await copyToClipboard(bytes, mime);
+      copyBtn.textContent = 'Copied!';
+    } catch {
+      copyBtn.textContent = 'Copy failed';
+    }
+    setTimeout(() => { copyBtn.textContent = copyLabel; }, 2000);
+  };
+
+  downloadBtn.href     = url;
+  downloadBtn.download = recvName;
 }
 
 function stopCamera() {
@@ -348,6 +427,10 @@ function resetRecv() {
   document.getElementById('start-camera-btn').style.display = '';
   document.getElementById('recv-speed').textContent = '';
   document.getElementById('recv-error').textContent = '';
+  const copyBtn = document.getElementById('copy-btn');
+  copyBtn.style.display = 'none';
+  copyBtn.textContent   = 'Copy';
+  document.getElementById('download-btn').className = 'btn btn-primary';
 }
 
 // ── utils ──────────────────────────────────────────────────────
@@ -489,3 +572,10 @@ document.getElementById('reset-recv-btn').addEventListener('click', resetRecv);
 document.getElementById('reset-recv-early-btn').addEventListener('click', resetRecv);
 document.getElementById('dtmf-send-btn').addEventListener('click', toggleDtmfSend);
 document.getElementById('dtmf-recv-btn').addEventListener('click', toggleDtmfRecv);
+document.getElementById('src-file').addEventListener('click', () => setSourceMode('file'));
+document.getElementById('src-text').addEventListener('click', () => setSourceMode('text'));
+document.getElementById('send-text-btn').addEventListener('click', () => {
+  const text = document.getElementById('text-input').value;
+  if (!text) return;
+  loadData('message.txt', new TextEncoder().encode(text));
+});

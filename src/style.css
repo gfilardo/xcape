@@ -73,6 +73,27 @@ h1 {
 .panel.active { display: block; }
 
 /* ── SEND ── */
+#src-toggle { margin-bottom: 1rem; }
+
+#text-input {
+  width: 100%;
+  min-height: 140px;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.9rem;
+  padding: 1rem;
+  resize: vertical;
+  margin-bottom: 0.75rem;
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+#text-input:focus { border-color: var(--accent); }
+#text-input::placeholder { color: var(--text-dim); }
+
 #drop-zone {
   border: 2px dashed var(--border);
   border-radius: 12px;
@@ -340,6 +361,7 @@ input[type=range] {
 
 #recv-done .done-icon { font-size: 2rem; margin-bottom: 0.5rem; }
 #recv-done p { font-size: 0.9rem; color: var(--text-dim); margin-bottom: 1rem; }
+#copy-btn { margin-bottom: 0.75rem; }
 
 #start-camera-btn { margin-bottom: 0.75rem; }
 
