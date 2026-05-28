@@ -20,7 +20,7 @@
     "bundle:cli": "esbuild cli.js --bundle --platform=node --target=node20 --outfile=xcape.js",
     "dev": "node scripts/dev.js",
     "start": "node server.js",
-    "test": "node --test 'test/*.test.js'"
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "minimist": "1.2.8",
