@@ -1,5 +1,7 @@
 # xcape
 
+[![CI](https://github.com/gfilardo/xcape/actions/workflows/ci.yml/badge.svg)](https://github.com/gfilardo/xcape/actions/workflows/ci.yml)
+
 File transfer via QR codes — no network, no cloud, no cables.
 
 You need two devices: a **sender** and a **receiver**.
