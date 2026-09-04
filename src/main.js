@@ -40,7 +40,9 @@ let loopCount = 1;
 let transfer = null;
 let codingMode = 'fountain';
 let sendTimer = null;
-let intervalMs = 300;
+let sendFps = 15;
+let intervalMs = 1000 / sendFps;
+let nextFrameAt = 0;
 let currentFileName = '';
 let currentSizeStr  = '';
 let sourceMode = 'file';
@@ -85,12 +87,13 @@ document.getElementById('send-progress').parentElement.addEventListener('click',
   if (!dtmfSendOn) restartTimer();
 });
 
-const speedRange = document.getElementById('speed-range');
-speedRange.addEventListener('input', () => {
-  intervalMs = parseInt(speedRange.value);
-  document.getElementById('speed-val').textContent = (intervalMs / 1000).toFixed(1) + 's';
+function setSendFps(fps) {
+  sendFps = fps;
+  intervalMs = 1000 / fps;
+  [1, 2, 5, 10, 15, 20, 30].forEach(value =>
+    document.getElementById('fps-' + value).classList.toggle('active', value === fps));
   if (sendTimer && !dtmfSendOn) restartTimer();
-});
+}
 
 function rebuildChunks() {
   transfer = createTransfer(rawBytes, currentFileName, DENSITY[densityKey].bytes, codingMode);
@@ -192,8 +195,18 @@ function showChunk(idx) {
 }
 
 function restartTimer() {
-  if (sendTimer) clearInterval(sendTimer);
-  sendTimer = setInterval(advanceChunk, intervalMs);
+  if (sendTimer) cancelAnimationFrame(sendTimer);
+  nextFrameAt = performance.now() + intervalMs;
+  sendTimer = requestAnimationFrame(sendLoop);
+}
+
+function sendLoop(now) {
+  if (now >= nextFrameAt) {
+    advanceChunk();
+    nextFrameAt += intervalMs;
+    if (nextFrameAt <= now) nextFrameAt = now + intervalMs;
+  }
+  sendTimer = requestAnimationFrame(sendLoop);
 }
 
 function advanceChunk() {
@@ -209,7 +222,7 @@ function advanceChunk() {
 }
 
 function resetSend() {
-  clearInterval(sendTimer);
+  if (sendTimer) cancelAnimationFrame(sendTimer);
   sendTimer = null;
   releaseWakeLock();
   if (dtmfSendOn) disableDtmfSend();
@@ -623,7 +636,7 @@ function enableDtmfSend() {
   dtmfSendOn = true;
   document.getElementById('dtmf-send-btn').classList.add('active');
   document.getElementById('speed-controls').classList.add('disabled');
-  if (sendTimer) { clearInterval(sendTimer); sendTimer = null; }
+  if (sendTimer) { cancelAnimationFrame(sendTimer); sendTimer = null; }
   startMicListen();
 }
 
@@ -656,6 +669,8 @@ document.getElementById('den-high').addEventListener('click',   () => setDensity
 document.getElementById('den-ultra').addEventListener('click',  () => setDensity('ultra'));
 ['L', 'M', 'Q', 'H'].forEach(level =>
   document.getElementById('ec-' + level).addEventListener('click', () => setErrorCorrection(level)));
+[1, 2, 5, 10, 15, 20, 30].forEach(fps =>
+  document.getElementById('fps-' + fps).addEventListener('click', () => setSendFps(fps)));
 document.getElementById('reset-send-btn').addEventListener('click', resetSend);
 document.getElementById('start-camera-btn').addEventListener('click', startCamera);
 document.getElementById('reset-recv-btn').addEventListener('click', resetRecv);

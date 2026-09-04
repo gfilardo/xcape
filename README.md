@@ -19,7 +19,7 @@ The receiver scans the QR codes with its camera and reassembles the file automat
 ## How it works
 
 1. The sender splits the file into source blocks and emits LT fountain symbols: each QR contains the XOR of a pseudorandom subset of those blocks.
-2. Web-sender QR codes cycle automatically at a configurable speed (0.3 s – 3 s per frame), defaulting to 0.3 s.
+2. Web-sender QR codes cycle at 1, 2, 5, 10, 15, 20, or 30 fps, defaulting to 15 fps.
 3. A ZXing-C++ WebAssembly scanner decodes camera frames in a Web Worker. Packet parsing, fountain peeling, reassembly, and checksum verification also stay off the main thread.
 4. The receiver peels solved blocks out of its collected XOR equations. Missed frames do not require waiting for a loop because every new QR is another useful equation.
 5. Once all source blocks are decoded and the CRC-32 matches, the file is offered for download.
@@ -129,7 +129,7 @@ npm run dev
 1. Open `https://<your-ip>:8443` and accept the cert warning.
 2. Switch to the **Send** tab.
 3. Drop a file onto the drop zone (or click to browse).
-4. xcape starts generating fountain QR symbols. Adjust speed and density as needed.
+4. xcape starts generating fountain QR symbols. Adjust frame rate and density as needed.
 5. Select **Sequential** before sending when you need a finite, seekable series for printing or offline scanning.
 
 **Receiver** (phone / second device)
@@ -161,7 +161,7 @@ xcape can pace the transfer using audio instead of a fixed timer, keeping sender
 If the sender misses a tone, the receiver re-emits it (at most once per 400 ms) as long as the sender stays on the same chunk, so a missed beep causes a brief pause rather than a stall.
 
 **To enable:**
-- **Sender**: toggle **DTMF** in the top bar. Auto-advance and the speed slider are disabled.
+- **Sender**: toggle **DTMF** in the top bar. Auto-advance and the frame-rate selector are disabled.
 - **Receiver**: toggle **DTMF** in the receive panel. The microphone on the sender and the speaker on the receiver must be audible to each other.
 
 The two-tone detection (both frequencies must be simultaneously above the noise floor by ≥ 18 dB, sustained for ≥ 3 consecutive frames) makes it resilient to typical room noise.

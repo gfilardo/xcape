@@ -190,7 +190,7 @@ input[type=range] {
   accent-color: var(--accent);
 }
 
-.speed-val { font-size: 0.8rem; color: var(--text); width: 3rem; text-align: right; }
+.speed-val { font-size: 0.8rem; color: var(--text); white-space: nowrap; }
 
 .btn {
   display: block;
@@ -240,6 +240,7 @@ input[type=range] {
 }
 
 #ec-selector button { font-size: 0.72rem; }
+#fps-selector button { min-width: 0; padding-inline: 0.25rem; }
 
 .seg-single {
   padding: 0.35rem 0.75rem;

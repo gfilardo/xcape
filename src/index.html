@@ -80,9 +80,17 @@
       <span class="progress-hint" id="send-progress-hint">&#x2197; click bar to seek</span>
 
       <div class="controls" id="speed-controls">
-        <label for="speed-range">Speed</label>
-        <input type="range" id="speed-range" min="300" max="3000" step="100" value="300" />
-        <span class="speed-val" id="speed-val">0.3s</span>
+        <label>Speed</label>
+        <div class="seg" id="fps-selector">
+          <button id="fps-1">1</button>
+          <button id="fps-2">2</button>
+          <button id="fps-5">5</button>
+          <button id="fps-10">10</button>
+          <button id="fps-15" class="active">15</button>
+          <button id="fps-20">20</button>
+          <button id="fps-30">30</button>
+        </div>
+        <span class="speed-val">fps</span>
       </div>
 
       <button id="reset-send-btn" class="btn btn-ghost">Choose another file</button>
