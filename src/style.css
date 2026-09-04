@@ -318,6 +318,16 @@ input[type=range] {
   margin-bottom: 1rem;
 }
 
+.recv-codec {
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  margin-right: auto;
+}
+
+.recv-toolbar #dtmf-recv-btn { margin-right: 0.5rem; }
+
+#recv-status small { color: var(--text-dim); }
+
 .icon-btn {
   background: none;
   border: 1px solid var(--border);

@@ -5,13 +5,14 @@ const fs       = require('fs');
 const path     = require('path');
 const QRCode   = require('qrcode');
 const minimist = require('minimist');
-const { DENSITY, buildChunks, buildPacket } = require('./lib/chunks.js');
+const { DENSITY } = require('./lib/chunks.js');
+const { buildPacket, createTransfer } = require('./lib/wire.js');
 
 const DENSITY_KEYS = Object.keys(DENSITY);
 
 const argv = minimist(process.argv.slice(2), {
   default: { speed: 1000, density: 'low', scroll: false },
-  alias:   { s: 'speed', d: 'density', h: 'help' },
+  alias:   { s: 'speed', d: 'density', m: 'mode', h: 'help' },
   boolean: ['scroll', 'help'],
 });
 
@@ -22,13 +23,15 @@ Usage: xcape <file> [options]
 Options:
   -d, --density <level>   Chunk size: ${DENSITY_KEYS.join('|')}
                           (default: low)
+  -m, --mode <codec>      fountain|sequential (default: fountain)
   -s, --speed <ms>        Cycle interval in milliseconds (default: 1000)
-      --scroll            Print QR codes sequentially instead of replacing
+      --scroll            Print a finite sequential series (unless -m is set)
+      --symbols <count>   Symbols to print with fountain --scroll (required)
   -h, --help              Show this help
 
 Controls (while running):
   +/=   Speed up (−100 ms)      −   Slow down (+100 ms)
-  l/→   Next chunk            h/←   Previous chunk
+  l/→   Next frame            h/←   Previous frame
   p     Pause / resume          q   Quit
 `);
   process.exit(0);
@@ -48,24 +51,40 @@ if (!DENSITY[densityKey]) {
 
 const rawBytes   = new Uint8Array(fs.readFileSync(filePath));
 const fileName   = path.basename(filePath);
-const chunks     = buildChunks(rawBytes, densityKey);
-const ec         = DENSITY[densityKey].ec;
 const scroll     = argv.scroll;
+const mode       = String(argv.mode || (scroll ? 'sequential' : 'fountain')).toLowerCase();
+if (mode !== 'fountain' && mode !== 'sequential') {
+  console.error(`xcape: unknown mode "${argv.mode}". Choose: fountain|sequential`);
+  process.exit(1);
+}
+const transfer   = createTransfer(rawBytes, fileName, DENSITY[densityKey].bytes, mode);
+const ec         = DENSITY[densityKey].ec;
+const requestedSymbols = parseInt(argv.symbols);
+if (scroll && mode === 'fountain' && (!Number.isInteger(requestedSymbols) || requestedSymbols < 1)) {
+  console.error('xcape: fountain --scroll requires --symbols <count>; omit --mode for a complete sequential set');
+  process.exit(1);
+}
+const scrollSymbols = mode === 'fountain'
+  ? requestedSymbols
+  : transfer.blockCount;
 
-let idx        = 0;
+let symbolId   = 0;
 let intervalMs = Math.max(100, parseInt(argv.speed) || 1000);
 let paused     = false;
 let timer      = null;
 let lastLines  = 0;
 
 async function render() {
-  const packet = buildPacket(fileName, chunks, idx);
+  const packet = buildPacket(transfer, symbolId);
   const qrStr  = await QRCode.toString([{ data: Buffer.from(packet), mode: 'byte' }], {
     type: 'utf8',
     errorCorrectionLevel: ec,
     margin: 2,
   });
-  const status = `  Chunk ${idx + 1}/${chunks.length}  ·  ${densityKey}  ·  ${intervalMs}ms${paused ? '  ·  PAUSED' : ''}\n`;
+  const position = mode === 'fountain'
+    ? `Fountain symbol ${symbolId + 1} · ${transfer.blockCount} source blocks`
+    : `Chunk ${symbolId + 1}/${transfer.blockCount}`;
+  const status = `  ${position}  ·  ${densityKey}  ·  ${intervalMs}ms${paused ? '  ·  PAUSED' : ''}\n`;
   const output = qrStr + status;
 
   if (!scroll && lastLines > 0) {
@@ -79,7 +98,7 @@ function restartTimer() {
   if (timer) clearInterval(timer);
   timer = setInterval(async () => {
     if (!paused) {
-      idx = (idx + 1) % chunks.length;
+      symbolId = mode === 'fountain' ? (symbolId + 1) >>> 0 : (symbolId + 1) % transfer.blockCount;
       await render();
     }
   }, intervalMs);
@@ -92,7 +111,7 @@ function adjustSpeed(ms) {
 
 async function main() {
   if (scroll) {
-    for (idx = 0; idx < chunks.length; idx++) await render();
+    for (symbolId = 0; symbolId < scrollSymbols; symbolId++) await render();
     process.exit(0);
   }
 
@@ -120,11 +139,13 @@ async function main() {
       adjustSpeed(intervalMs + 100);
       await render();
     } else if (key === 'l' || key === '\x1b[C') {
-      idx = (idx + 1) % chunks.length;
+      symbolId = mode === 'fountain' ? (symbolId + 1) >>> 0 : (symbolId + 1) % transfer.blockCount;
       await render();
       restartTimer();
     } else if (key === 'h' || key === '\x1b[D') {
-      idx = (idx - 1 + chunks.length) % chunks.length;
+      symbolId = mode === 'fountain'
+        ? Math.max(0, symbolId - 1)
+        : (symbolId - 1 + transfer.blockCount) % transfer.blockCount;
       await render();
       restartTimer();
     }

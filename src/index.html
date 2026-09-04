@@ -19,6 +19,13 @@
   <!-- ── SEND PANEL ── -->
   <div class="panel active" id="panel-send">
     <div class="controls">
+      <label>Coding</label>
+      <div class="seg">
+        <button id="mode-fountain" class="active">Fountain</button>
+        <button id="mode-sequential">Sequential</button>
+      </div>
+    </div>
+    <div class="controls">
       <label>Density</label>
       <div class="seg">
         <button id="den-low"               >S &middot; 200 B</button>
@@ -55,15 +62,12 @@
         <canvas id="qr-canvas" width="360" height="360"></canvas>
       </div>
 
-      <p class="chunk-label">
-        Chunk <span id="chunk-current">1</span> of <span id="chunk-total">1</span>
-        &nbsp;·&nbsp; loop <span id="loop-count">1</span>
-      </p>
+      <p class="chunk-label" id="send-position"></p>
 
-      <div class="progress-bar-wrap" title="Click to jump to a chunk">
+      <div class="progress-bar-wrap" id="send-progress-wrap" title="Click to jump to a chunk">
         <div class="progress-bar" id="send-progress" style="width:0%"></div>
       </div>
-      <span class="progress-hint">&#x2197; click bar to seek</span>
+      <span class="progress-hint" id="send-progress-hint">&#x2197; click bar to seek</span>
 
       <div class="controls" id="speed-controls">
         <label for="speed-range">Speed</label>
@@ -78,10 +82,11 @@
   <!-- ── RECEIVE PANEL ── -->
   <div class="panel" id="panel-recv">
     <div class="recv-toolbar">
+      <span class="recv-codec">Auto-decode · fountain + sequential</span>
       <button id="dtmf-recv-btn" class="seg-single">DTMF</button>
       <button id="reset-recv-early-btn" class="icon-btn" title="Start over">&#x21BA;</button>
     </div>
-    <p class="dtmf-hint">DTMF: beeps on each new chunk · sender steps on tone</p>
+    <p class="dtmf-hint">DTMF: beeps on each scanned symbol · sender steps on tone</p>
 
     <button class="btn btn-primary" id="start-camera-btn">Start Camera</button>
 

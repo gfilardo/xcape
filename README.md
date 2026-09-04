@@ -18,29 +18,36 @@ The receiver scans the QR codes with its camera and reassembles the file automat
 
 ## How it works
 
-1. The sender splits the file into raw binary chunks and encodes each one as a QR code.
+1. The sender splits the file into source blocks and emits LT fountain symbols: each QR contains the XOR of a pseudorandom subset of those blocks.
 2. QR codes cycle automatically at a configurable speed (0.3 s – 3 s per frame).
-3. The receiver scans each QR code with its camera and tracks which chunks it has.
-4. Once all chunks are collected the file is reassembled in the browser and offered for download.
+3. The receiver peels solved blocks out of its collected XOR equations. Missed frames do not require waiting for a loop because every new QR is another useful equation.
+4. Once all source blocks are decoded and the CRC-32 matches, the file is offered for download.
+
+Fountain coding is the default. A finite sequential mode remains available for printing a complete series of QR codes and scanning it offline.
 
 No data leaves the local network. No server sees the file contents — the server only serves the static page.
 
 ## Wire format
 
-Each QR code carries a compact binary packet using QR byte mode directly — no base64, no JSON:
+Each QR code carries a compact binary v2 packet using QR byte mode directly — no base64, no JSON:
 
 ```
-[1 byte]  version (currently 1)
-[2 bytes] chunk index (uint16 big-endian)
-[2 bytes] total chunks (uint16 big-endian)
-[1 byte]  filename length in bytes (non-zero only on chunk 0)
-[N bytes] filename, UTF-8 (chunk 0 only)
-[rest]    raw file bytes
+[1 byte]   version = 2
+[1 byte]   codec (sequential or fountain)
+[1 byte]   header length
+[1 byte]   filename length
+[4 bytes]  transfer ID
+[4 bytes]  symbol ID / random seed
+[2 bytes]  source block count
+[2 bytes]  source block size
+[4 bytes]  original file size
+[4 bytes]  CRC-32
+[2 bytes]  XOR equation degree
+[N bytes]  filename, UTF-8
+[rest]     raw or XOR-coded payload
 ```
 
-The fixed header is 6 bytes. The filename (up to 255 bytes, covering the max length on all major filesystems) is only transmitted once on chunk 0. All other chunks carry just the 6-byte header followed by file data.
-
-Compared to a JSON+base64 approach, this cuts per-chunk overhead from ~39% down to ~1%.
+The 26-byte fixed header is repeated so a receiver can join anywhere in a stream. The transfer ID prevents unrelated scans from being mixed, the original length trims zero padding, and CRC-32 verifies the result. See [the v2 wire-format specification](docs/v2.md) for codec details and v1 compatibility.
 
 
 ## CLI
@@ -71,8 +78,10 @@ Options:
 
 ```
 -d, --density <level>   low|medium|high|ultra|max  (default: low)
+-m, --mode <codec>      fountain|sequential        (default: fountain)
 -s, --speed <ms>        Cycle interval in ms        (default: 1000)
-    --scroll            Print QR codes sequentially instead of replacing
+    --scroll            Print a finite sequential series (unless -m is set)
+    --symbols <count>   Symbols printed by fountain --scroll (required)
 -h, --help              Show help
 ```
 
@@ -119,13 +128,13 @@ npm run dev
 1. Open `https://<your-ip>:8443` and accept the cert warning.
 2. Switch to the **Send** tab.
 3. Drop a file onto the drop zone (or click to browse).
-4. xcape starts cycling QR codes. Adjust speed and density as needed.
-5. Click the progress bar to jump to any chunk.
+4. xcape starts generating fountain QR symbols. Adjust speed and density as needed.
+5. Select **Sequential** before sending when you need a finite, seekable series for printing or offline scanning.
 
 **Receiver** (phone / second device)
 1. Open the same URL and switch to the **Receive** tab.
 2. Tap **Start Camera** and point it at the sender's screen.
-3. Green dots fill in as chunks arrive. When all dots are green, tap **Download file**.
+3. The receiver detects fountain, sequential v2, and legacy v1 packets automatically. Green dots show decoded source blocks; when all are green, tap **Download file**.
 
 ## Density
 
@@ -143,7 +152,7 @@ Lower density = smaller, more reliable QR codes. Higher density = fewer codes, f
 
 xcape can pace the transfer using audio instead of a fixed timer, keeping sender and receiver in lockstep even at long distances or with difficult lighting.
 
-**How it works:** when both devices have DTMF enabled, the receiver plays two simultaneous tones (1400 Hz + 2800 Hz, ~100 ms) after each successfully scanned chunk. The sender listens via microphone and only advances to the next QR code when it hears that pair — no tone, no advance.
+**How it works:** when both devices have DTMF enabled, the receiver plays two simultaneous tones (1400 Hz + 2800 Hz, ~100 ms) after each successfully scanned symbol. The sender listens via microphone and only advances to the next QR code when it hears that pair — no tone, no advance.
 
 If the sender misses a tone, the receiver re-emits it (at most once per 400 ms) as long as the sender stays on the same chunk, so a missed beep causes a brief pause rather than a stall.
 
