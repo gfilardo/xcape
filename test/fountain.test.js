@@ -16,6 +16,14 @@ test('fountain symbols are deterministic XOR equations, not a systematic first p
   assert.deepEqual(symbolIndexes(blockCount, transferId, 7), symbolIndexes(blockCount, transferId, 7));
 });
 
+test('decoder reports only the blocks solved by the latest symbol', () => {
+  const decoder = new FountainDecoder(1, 3, 7);
+  decoder.addSymbol(0, Uint8Array.from([1, 2, 3]), 1);
+  assert.deepEqual(decoder.lastSolvedIndexes, [0]);
+  decoder.addSymbol(0, Uint8Array.from([1, 2, 3]), 1);
+  assert.deepEqual(decoder.lastSolvedIndexes, []);
+});
+
 test('peeling decoder recovers a transfer from fountain symbols with dropped frames', () => {
   const raw = Uint8Array.from({ length: 9973 }, (_, index) => (index * 29 + 7) & 0xff);
   const transfer = createTransfer(raw, 'sample.bin', 100, 'fountain', 0xaabbccdd);

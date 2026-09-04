@@ -19,6 +19,7 @@ const MIME = {
   '.js':   'text/javascript',
   '.css':  'text/css',
   '.ico':  'image/x-icon',
+  '.wasm': 'application/wasm',
 };
 
 // ── live reload via SSE ────────────────────────────────────────
@@ -60,15 +61,21 @@ function copyHtml() {
   fs.copyFileSync(path.join(SRC, 'index.html'), path.join(DIST, 'index.html'));
 }
 
+function copyWasm() {
+  fs.copyFileSync(require.resolve('zxing-wasm/reader/zxing_reader.wasm'), path.join(DIST, 'zxing_reader.wasm'));
+}
+
 async function start() {
   fs.mkdirSync(DIST, { recursive: true });
   copyHtml();
+  copyWasm();
   fs.watch(path.join(SRC, 'index.html'), () => { copyHtml(); notifyReload(); });
 
   // esbuild watch — rebuilds JS + CSS on change, triggers live reload when done
   const ctx = await esbuild.context({
     entryPoints: [
       { in: path.join(SRC, 'main.js'),   out: 'bundle' },
+      { in: path.join(SRC, 'receiver-worker.js'), out: 'receiver-worker' },
       { in: path.join(SRC, 'style.css'), out: 'style'  },
     ],
     bundle:    true,

@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { DENSITY, buildChunks, buildPacket } = require('../lib/chunks.js');
+const { DEFAULT_ERROR_CORRECTION, DENSITY, buildChunks, buildPacket } = require('../lib/chunks.js');
 
 // buildChunks
 
@@ -38,10 +38,17 @@ test('buildChunks: last chunk is smaller when not exact multiple', () => {
 });
 
 test('buildChunks: respects density key', () => {
-  const bytes = new Uint8Array(600);
-  assert.equal(buildChunks(bytes, 'low').length, 3);    // 200-byte chunks
-  assert.equal(buildChunks(bytes, 'medium').length, 2); // 500-byte chunks
-  assert.equal(buildChunks(bytes, 'high').length, 1);   // 900-byte chunks
+  const bytes = new Uint8Array(2100);
+  assert.equal(buildChunks(bytes, 'low').length, 11);   // 200-byte chunks
+  assert.equal(buildChunks(bytes, 'medium').length, 5); // 500-byte chunks
+  assert.equal(buildChunks(bytes, 'high').length, 3);   // 900-byte chunks
+  assert.equal(buildChunks(bytes, 'ultra').length, 2);  // 2,000-byte chunks
+});
+
+test('QR error correction defaults to low independently of density', () => {
+  assert.equal(DEFAULT_ERROR_CORRECTION, 'L');
+  assert.equal(DENSITY.high.bytes, 900);
+  assert.equal(DENSITY.ultra.bytes, 2000);
 });
 
 test('buildChunks: preserves byte content', () => {

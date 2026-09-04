@@ -32,6 +32,7 @@ const MIME = {
   '.js':   'text/javascript',
   '.css':  'text/css',
   '.ico':  'image/x-icon',
+  '.wasm': 'application/wasm',
 };
 
 async function start() {

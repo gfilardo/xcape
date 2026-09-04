@@ -19,9 +19,10 @@ The receiver scans the QR codes with its camera and reassembles the file automat
 ## How it works
 
 1. The sender splits the file into source blocks and emits LT fountain symbols: each QR contains the XOR of a pseudorandom subset of those blocks.
-2. QR codes cycle automatically at a configurable speed (0.3 s – 3 s per frame).
-3. The receiver peels solved blocks out of its collected XOR equations. Missed frames do not require waiting for a loop because every new QR is another useful equation.
-4. Once all source blocks are decoded and the CRC-32 matches, the file is offered for download.
+2. Web-sender QR codes cycle automatically at a configurable speed (0.3 s – 3 s per frame), defaulting to 0.3 s.
+3. A ZXing-C++ WebAssembly scanner decodes camera frames in a Web Worker. Packet parsing, fountain peeling, reassembly, and checksum verification also stay off the main thread.
+4. The receiver peels solved blocks out of its collected XOR equations. Missed frames do not require waiting for a loop because every new QR is another useful equation.
+5. Once all source blocks are decoded and the CRC-32 matches, the file is offered for download.
 
 Fountain coding is the default. A finite sequential mode remains available for printing a complete series of QR codes and scanning it offline.
 
@@ -138,15 +139,18 @@ npm run dev
 
 ## Density
 
-The density selector controls chunk size and QR error-correction level:
+The web sender exposes independent density and QR error-correction controls. Its defaults favor throughput because fountain symbols tolerate dropped frames:
 
-| Setting | Chunk size | Error correction |
-|---|---|---|
-| Low | 200 B | M |
-| Med | 500 B | M |
-| High | 900 B | L |
+| Density | Chunk size |
+|---|---|
+| Small | 200 B |
+| Medium | 500 B |
+| Large (default) | 900 B |
+| XL | 2,000 B |
 
-Lower density = smaller, more reliable QR codes. Higher density = fewer codes, faster transfer, but harder to scan at a distance or in poor light.
+Error correction defaults to Low (L, approximately 7% recovery). Medium (M), Quartile (Q), and High (H) are available when the camera conditions need more redundancy. XL density is disabled at Q and H because a 2 KB payload cannot fit in a version-40 QR code at those levels.
+
+Lower density = smaller, more reliable QR codes. Higher density = fewer codes and faster transfer, but is harder to scan at a distance or in poor light.
 
 ## DTMF pacing
 
@@ -183,6 +187,7 @@ xcape/
 ├── src/
 │   ├── index.html   # App shell
 │   ├── main.js      # Send + receive logic (bundled by esbuild)
+│   ├── receiver-worker.js # WASM scanning + off-thread decode/reassembly
 │   └── style.css    # Styles
 ├── scripts/
 │   ├── build.js     # Production bundle → index.html

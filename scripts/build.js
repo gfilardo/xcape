@@ -13,6 +13,7 @@ async function build() {
   await esbuild.build({
     entryPoints: [
       { in: path.join(SRC, 'main.js'),   out: 'bundle' },
+      { in: path.join(SRC, 'receiver-worker.js'), out: 'receiver-worker' },
       { in: path.join(SRC, 'style.css'), out: 'style'  },
     ],
     bundle:   true,
@@ -23,6 +24,7 @@ async function build() {
   });
 
   fs.copyFileSync(path.join(SRC, 'index.html'), path.join(DIST, 'index.html'));
+  fs.copyFileSync(require.resolve('zxing-wasm/reader/zxing_reader.wasm'), path.join(DIST, 'zxing_reader.wasm'));
   console.log('Build complete → dist/');
 }
 

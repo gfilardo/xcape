@@ -1,10 +1,9 @@
 import QRCode from 'qrcode';
-import jsQR from 'jsqr';
-import { DENSITY } from '../lib/chunks.js';
-import { FountainDecoder } from '../lib/fountain.js';
-import { buildPacket, createTransfer, crc32, joinBlocks, parsePacket, sameTransfer } from '../lib/wire.js';
+import { DEFAULT_ERROR_CORRECTION, DENSITY } from '../lib/chunks.js';
+import { buildPacket, createTransfer } from '../lib/wire.js';
 
-let densityKey = 'medium';
+let densityKey = 'high';
+let errorCorrectionLevel = DEFAULT_ERROR_CORRECTION;
 
 // ── wake lock ──────────────────────────────────────────────────
 let wakeLock = null;
@@ -41,7 +40,7 @@ let loopCount = 1;
 let transfer = null;
 let codingMode = 'fountain';
 let sendTimer = null;
-let intervalMs = 1000;
+let intervalMs = 300;
 let currentFileName = '';
 let currentSizeStr  = '';
 let sourceMode = 'file';
@@ -121,7 +120,7 @@ function setCodingMode(mode) {
 
 function setDensity(key) {
   densityKey = key;
-  ['low', 'medium', 'high'].forEach(k =>
+  ['low', 'medium', 'high', 'ultra'].forEach(k =>
     document.getElementById('den-' + k).classList.toggle('active', k === key));
   if (!rawBytes) return;
   rebuildChunks();
@@ -129,6 +128,21 @@ function setDensity(key) {
   updateSendInfo();
   showChunk(0);
   if (!dtmfSendOn) restartTimer();
+}
+
+function setErrorCorrection(level) {
+  errorCorrectionLevel = level;
+  ['L', 'M', 'Q', 'H'].forEach(value =>
+    document.getElementById('ec-' + value).classList.toggle('active', value === level));
+
+  // A 2 KB payload plus the repeated v2 header exceeds QR v40 at Q/H.
+  const ultraButton = document.getElementById('den-ultra');
+  ultraButton.disabled = level === 'Q' || level === 'H';
+  if (ultraButton.disabled && densityKey === 'ultra') {
+    setDensity('high');
+    return;
+  }
+  if (rawBytes) showChunk(chunkIndex);
 }
 
 async function loadFile(file) {
@@ -165,7 +179,7 @@ function loadData(name, bytes) {
 function showChunk(idx) {
   const symbolId = codingMode === 'fountain' ? idx >>> 0 : idx;
   const packet = buildPacket(transfer, symbolId);
-  QRCode.toCanvas(qrCanvas, [{ data: packet, mode: 'byte' }], { width: 360, margin: 2, errorCorrectionLevel: DENSITY[densityKey].ec }, err => {
+  QRCode.toCanvas(qrCanvas, [{ data: packet, mode: 'byte' }], { width: 480, margin: 2, errorCorrectionLevel }, err => {
     if (err) console.error('QR error', err);
   });
   document.getElementById('send-position').innerHTML = codingMode === 'fountain'
@@ -213,21 +227,67 @@ function resetSend() {
 // ── RECEIVE ────────────────────────────────────────────────────
 let recvStream    = null;
 let scanRAF       = null;
-let recvChunks    = {};
-let recvTotal     = null;
-let recvName      = '';
-let recvMeta      = null;
-let recvDecoder   = null;
 let recvSymbols   = 0;
 let recvBytesSeen = 0;
 let recvComplete  = false;
 let recvBlob      = null;
 let recvStartTime = null;
 let recvEndTime   = null;
+let scanPending   = false;
+let scannerReady  = false;
 
 const video      = document.getElementById('recv-video');
 const recvCanvas = document.getElementById('recv-canvas');
 const recvCtx    = recvCanvas.getContext('2d', { willReadFrequently: true });
+const receiverWorker = new Worker('receiver-worker.js');
+
+receiverWorker.addEventListener('message', event => {
+  const message = event.data;
+  if (message.type === 'ready') {
+    scannerReady = true;
+    if (recvStream && recvSymbols === 0) {
+      document.getElementById('recv-status-text').textContent = 'Waiting for QR codes…';
+    }
+    return;
+  }
+  if (message.type === 'frame-done') {
+    scanPending = false;
+    return;
+  }
+  if (message.type === 'scanner-error') {
+    document.getElementById('recv-error').textContent = 'QR scanner error: ' + message.message;
+    return;
+  }
+  if (message.type === 'scan') {
+    flashScanBox();
+    emitDtmfAck();
+    return;
+  }
+  if (message.type === 'started') {
+    buildGrid(message.total);
+    document.getElementById('recv-status').style.display = '';
+    return;
+  }
+  if (message.type === 'progress') {
+    recvSymbols = message.symbols;
+    recvBytesSeen = message.bytesSeen;
+    for (const index of message.solvedIndexes) markChunk(index);
+    const label = message.codec === 'fountain'
+      ? `<strong>${message.received}</strong> of <strong>${message.total}</strong> source blocks decoded<br><small>${message.symbols} fountain symbols scanned</small>`
+      : `<strong>${message.received}</strong> of <strong>${message.total}</strong> ${message.codec === 'legacy' ? 'legacy ' : ''}chunks received`;
+    updateReceiveStats(label);
+    return;
+  }
+  if (message.type === 'checksum-error') {
+    recvComplete = true;
+    stopCamera();
+    document.getElementById('recv-error').textContent = 'Transfer checksum failed. Please start over.';
+    return;
+  }
+  if (message.type === 'complete') {
+    finishRecv(new Uint8Array(message.bytes), message.fileName);
+  }
+});
 
 async function startCamera() {
   const errEl = document.getElementById('recv-error');
@@ -240,13 +300,21 @@ async function startCamera() {
 
   try {
     recvStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 30 },
+      }
     });
     video.srcObject = recvStream;
     await video.play();
     document.getElementById('start-camera-btn').style.display = 'none';
     document.getElementById('video-wrap').style.display = '';
     document.getElementById('recv-status').style.display = '';
+    document.getElementById('recv-status-text').textContent = scannerReady
+      ? 'Waiting for QR codes…'
+      : 'Loading WebAssembly scanner…';
     acquireWakeLock();
     scanLoop();
   } catch (e) {
@@ -254,23 +322,35 @@ async function startCamera() {
   }
 }
 
-let lastScanTime = 0;
-
 function scanLoop() {
-  scanRAF = requestAnimationFrame((now) => {
-    // throttle to ~10fps — jsQR is slow on large images, no need for 60fps
-    if (now - lastScanTime >= 100 && video.readyState >= 2) {
-      lastScanTime = now;
-      if (recvCanvas.width !== video.videoWidth)   recvCanvas.width  = video.videoWidth;
-      if (recvCanvas.height !== video.videoHeight)  recvCanvas.height = video.videoHeight;
-      recvCtx.drawImage(video, 0, 0);
-      const img  = recvCtx.getImageData(0, 0, recvCanvas.width, recvCanvas.height);
-      const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
-      if (code) handleCode(code.binaryData);
+  scanRAF = requestAnimationFrame(async () => {
+    if (!scanPending && video.readyState >= 2 && recvStream) {
+      scanPending = true;
+      const size = Math.floor(Math.min(video.videoWidth, video.videoHeight) * 0.8);
+      const x = Math.floor((video.videoWidth - size) / 2);
+      const y = Math.floor((video.videoHeight - size) / 2);
+      try {
+        if (typeof createImageBitmap === 'function' && typeof OffscreenCanvas === 'function') {
+          const bitmap = await createImageBitmap(video, x, y, size, size);
+          if (!recvStream || recvComplete) {
+            bitmap.close();
+            scanPending = false;
+          } else {
+            receiverWorker.postMessage({ type: 'scan', bitmap }, [bitmap]);
+          }
+        } else {
+          if (recvCanvas.width !== size) recvCanvas.width = size;
+          if (recvCanvas.height !== size) recvCanvas.height = size;
+          recvCtx.drawImage(video, x, y, size, size, 0, 0, size, size);
+          const imageData = recvCtx.getImageData(0, 0, size, size);
+          receiverWorker.postMessage({ type: 'scan', imageData }, [imageData.data.buffer]);
+        }
+      } catch (error) {
+        scanPending = false;
+        document.getElementById('recv-error').textContent = 'Camera frame error: ' + error.message;
+      }
     }
-    if (!recvComplete) {
-      scanLoop();
-    }
+    if (!recvComplete && recvStream) scanLoop();
   });
 }
 
@@ -282,81 +362,6 @@ function flashScanBox() {
   box.classList.add('flash');
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => box.classList.remove('flash'), 200);
-}
-
-function handleCode(bytes) {
-  const packet = parsePacket(bytes);
-  if (!packet || recvComplete) return;
-
-  if (packet.version === 1) {
-    handleLegacyPacket(packet);
-    return;
-  }
-
-  if (recvMeta === null) {
-    recvMeta = packet;
-    recvTotal = packet.blockCount;
-    recvName = packet.fileName;
-    if (packet.codec === 'fountain') {
-      recvDecoder = new FountainDecoder(packet.blockCount, packet.blockSize, packet.transferId);
-    }
-    buildGrid(packet.blockCount);
-    document.getElementById('recv-status').style.display = '';
-  }
-
-  if (!sameTransfer(packet, recvMeta)) return;
-  flashScanBox();
-  if (packet.fileName) recvName = packet.fileName;
-  emitDtmfAck();
-
-  if (packet.codec === 'fountain') {
-    const isNew = !recvDecoder.seenSymbols.has(packet.symbolId);
-    recvDecoder.addSymbol(packet.symbolId, packet.payload, packet.degree);
-    if (!isNew) return;
-    recvSymbols++;
-    recvBytesSeen += packet.payload.length;
-    updateFountainProgress();
-    if (recvDecoder.complete) finishV2(recvDecoder.blocks);
-    return;
-  }
-
-  if (recvChunks[packet.symbolId] !== undefined) return;
-  recvChunks[packet.symbolId] = packet.payload;
-  recvSymbols++;
-  recvBytesSeen += packet.payload.length;
-  markChunk(packet.symbolId);
-  const got = Object.keys(recvChunks).length;
-  updateReceiveStats(`<strong>${got}</strong> of <strong>${recvTotal}</strong> chunks received`);
-  if (got === recvTotal) {
-    finishV2(Array.from({ length: recvTotal }, (_, index) => recvChunks[index]));
-  }
-}
-
-function handleLegacyPacket(packet) {
-  if (recvMeta && recvMeta.version !== 1) return;
-  if (recvMeta === null) {
-    recvMeta = packet;
-    recvTotal = packet.blockCount;
-    buildGrid(recvTotal);
-    document.getElementById('recv-status').style.display = '';
-  }
-  if (packet.blockCount !== recvTotal) return;
-  flashScanBox();
-  if (packet.fileName) recvName = packet.fileName;
-  emitDtmfAck();
-  if (recvChunks[packet.symbolId] !== undefined) return;
-
-  recvChunks[packet.symbolId] = packet.payload;
-  recvSymbols++;
-  recvBytesSeen += packet.payload.length;
-  markChunk(packet.symbolId);
-  const got = Object.keys(recvChunks).length;
-  updateReceiveStats(`<strong>${got}</strong> of <strong>${recvTotal}</strong> legacy chunks received`);
-  if (got === recvTotal) {
-    const blocks = Array.from({ length: recvTotal }, (_, index) => recvChunks[index]);
-    const size = blocks.reduce((sum, block) => sum + block.length, 0);
-    finishRecv(joinBlocks(blocks, size), recvName || 'xcape.bin');
-  }
 }
 
 function emitDtmfAck() {
@@ -387,28 +392,6 @@ function updateReceiveStats(statusHtml) {
     document.getElementById('recv-speed').textContent = `≈ ${kbps} KB/s`;
   }
   document.getElementById('recv-status-text').innerHTML = statusHtml;
-}
-
-function updateFountainProgress() {
-  for (let index = 0; index < recvDecoder.blocks.length; index++) {
-    if (!recvDecoder.blocks[index]) continue;
-    const dot = document.querySelector(`.chunk-dot[data-i="${index}"]`);
-    if (dot) dot.classList.add('got');
-  }
-  updateReceiveStats(
-    `<strong>${recvDecoder.solvedCount}</strong> of <strong>${recvTotal}</strong> source blocks decoded<br><small>${recvSymbols} fountain symbols scanned</small>`
-  );
-}
-
-function finishV2(blocks) {
-  const bytes = joinBlocks(blocks, recvMeta.fileSize);
-  if (crc32(bytes) !== recvMeta.fileCrc32) {
-    recvComplete = true;
-    stopCamera();
-    document.getElementById('recv-error').textContent = 'Transfer checksum failed. Please start over.';
-    return;
-  }
-  finishRecv(bytes, recvName || 'xcape.bin');
 }
 
 function buildGrid(total) {
@@ -508,17 +491,15 @@ function finishRecv(bytes, fileName) {
 
 function stopCamera() {
   if (scanRAF) cancelAnimationFrame(scanRAF);
+  scanRAF = null;
   if (recvStream) { recvStream.getTracks().forEach(t => t.stop()); recvStream = null; }
   releaseWakeLock();
 }
 
 function resetRecv() {
   stopCamera();
-  recvChunks    = {};
-  recvTotal     = null;
-  recvName      = '';
-  recvMeta      = null;
-  recvDecoder   = null;
+  receiverWorker.postMessage({ type: 'reset' });
+  scanPending   = false;
   recvSymbols   = 0;
   recvBytesSeen = 0;
   recvComplete  = false;
@@ -672,6 +653,9 @@ document.getElementById('mode-sequential').addEventListener('click', () => setCo
 document.getElementById('den-low').addEventListener('click',    () => setDensity('low'));
 document.getElementById('den-medium').addEventListener('click', () => setDensity('medium'));
 document.getElementById('den-high').addEventListener('click',   () => setDensity('high'));
+document.getElementById('den-ultra').addEventListener('click',  () => setDensity('ultra'));
+['L', 'M', 'Q', 'H'].forEach(level =>
+  document.getElementById('ec-' + level).addEventListener('click', () => setErrorCorrection(level)));
 document.getElementById('reset-send-btn').addEventListener('click', resetSend);
 document.getElementById('start-camera-btn').addEventListener('click', startCamera);
 document.getElementById('reset-recv-btn').addEventListener('click', resetRecv);
